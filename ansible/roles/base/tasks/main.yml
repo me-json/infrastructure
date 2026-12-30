@@ -1,3 +1,11 @@
+- name: Bring up the mini PC LAN during networking.service before Docker
+  tags: [lan_boot]
+  ansible.builtin.replace:
+    path: /etc/network/interfaces
+    regexp: '^allow-hotplug[ \t]+enp1s0[ \t]*$'
+    replace: 'auto enp1s0'
+    backup: true
+
 - name: Base packages
   ansible.builtin.apt:
     name:
