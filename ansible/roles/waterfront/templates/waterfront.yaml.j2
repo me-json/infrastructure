@@ -1,0 +1,29 @@
+database:
+  url: jdbc:sqlite:/data/inventory.db
+mqtt:
+  mode: embedded
+  bind: 0.0.0.0
+  port: 1883
+  topic: "#"
+  users:
+    {{ waterfront_mqtt_username | to_json }}:
+      password_env: MQTT_SCANNER_PASSWORD
+http:
+  enabled: false
+serial:
+  enabled: false
+dashboard:
+  enabled: true
+  bind: 0.0.0.0
+  port: 8099
+logging:
+  level: INFO
+barcode:
+  item_prefix: I
+  container_prefix: C
+analytics:
+  enabled: true
+  container_groups:
+    - name: Sold
+      containers: [CSOLD]
+      outcome: true

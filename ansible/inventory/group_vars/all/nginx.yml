@@ -118,9 +118,7 @@ nginx_sites:
       - proxy_buffers 4 32k
       - proxy_busy_buffers_size 64k
   - name: inventory
-    locations:
-      - { path: "= /", upstream: "http://10.182.100.45:8001/inventory/find_container" }
-      - { path: "/", upstream: "http://10.182.100.45:8001/" }
+    upstream: http://127.0.0.1:8099
   - name: cameras
     upstream: http://10.182.100.101:5000
     websocket: true

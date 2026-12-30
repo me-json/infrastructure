@@ -29,6 +29,7 @@
     mode: "0700"
 
 - name: Per-stack dataset keyfiles (from Vault)
+  tags: [zfs_keys]
   ansible.builtin.copy:
     dest: "/etc/zfs/keys/{{ item.name }}.key"
     content: "{{ zfs_keys[item.name] }}"

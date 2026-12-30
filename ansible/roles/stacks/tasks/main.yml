@@ -1,7 +1,7 @@
 - name: Datasets are mounted
   ansible.builtin.command: "mountpoint -q {{ stacks_root }}/{{ item.name }}"
   changed_when: false
-  loop: "{{ stacks }}"
+  loop: "{{ stacks | rejectattr('dedicated_role', 'defined') | list }}"
   loop_control:
     label: "{{ item.name }}"
 
@@ -10,7 +10,7 @@
     src: "{{ playbook_dir }}/../../stacks/{{ item.name }}/"
     dest: "{{ stacks_root }}/{{ item.name }}/"
     mode: "0644"
-  loop: "{{ stacks }}"
+  loop: "{{ stacks | rejectattr('dedicated_role', 'defined') | list }}"
 
 - name: Data dirs (owned by container user)
   ansible.builtin.file:
@@ -33,13 +33,13 @@
     src: env.j2
     dest: "{{ stacks_root }}/{{ item.name }}/.env"
     mode: "0600"
-  loop: "{{ stacks }}"
+  loop: "{{ stacks | rejectattr('dedicated_role', 'defined') | list }}"
 
 - name: Stacks up
   community.docker.docker_compose_v2:
     project_src: "{{ stacks_root }}/{{ item.name }}"
     pull: missing
-  loop: "{{ stacks }}"
+  loop: "{{ stacks | rejectattr('dedicated_role', 'defined') | list }}"
 
 - name: Home Assistant config exists (created on first start)
   ansible.builtin.wait_for:

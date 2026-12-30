@@ -1,3 +1,6 @@
 .env
 *.retry
 .DS_Store
+/stacks/waterfront-inventory/config/logo.jpg
+/stacks/waterfront-inventory/runtime.env
+/stacks/waterfront-inventory/data/

@@ -6,6 +6,7 @@
     - { role: boot,   tags: boot }
     - { role: zfs,    tags: zfs }
     - { role: docker, tags: docker }
+    - { role: waterfront, tags: [waterfront, stacks] }
     - { role: nginx,  tags: nginx }
     - { role: cups,   tags: cups }
     - { role: stacks, tags: stacks }

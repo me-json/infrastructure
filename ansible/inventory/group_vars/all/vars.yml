@@ -35,3 +35,6 @@ stacks:
     dirs:
       - { path: work, owner: 0 }
       - { path: conf, owner: 0 }
+
+  - name: waterfront-inventory
+    dedicated_role: true

@@ -1,3 +1,8 @@
+- name: Require a working Waterfront lookup before switching inventory
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8099/api/inventory?limit=1
+    use_proxy: false
+
 - name: Install nginx + certbot (Cloudflare DNS)
   ansible.builtin.apt:
     name:

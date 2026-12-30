@@ -1,0 +1,75 @@
+- name: Configure Waterfront on its encrypted dataset
+  vars:
+    root: "{{ stacks_root }}/waterfront-inventory"
+  block:
+    - name: Require the correct mounted dataset
+      ansible.builtin.command: "findmnt -rn -M {{ root }} -S fast/stacks/waterfront-inventory -t zfs"
+      changed_when: false
+      check_mode: false
+
+    - name: Validate scanner credentials
+      ansible.builtin.assert:
+        that:
+          - waterfront_mqtt_username is string and waterfront_mqtt_username | trim | length > 0
+          - waterfront_mqtt_password is string and waterfront_mqtt_password | trim | length > 0
+          - waterfront_mqtt_password is not search('[\r\n]')
+      no_log: true
+
+    - name: Create private application directories
+      ansible.builtin.file:
+        path: "{{ root }}/{{ item.name }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "10001"
+        mode: "0750"
+      loop:
+        - { name: config, owner: root }
+        - { name: data, owner: 10001 }
+
+    - name: Install pinned Compose definition
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../stacks/waterfront-inventory/compose.yml"
+        dest: "{{ root }}/compose.yml"
+        mode: "0644"
+
+    - name: Bind scanner traffic to the LAN interface
+      ansible.builtin.copy:
+        content: "MQTT_ADDRESS={{ minipc_ip }}\n"
+        dest: "{{ root }}/.env"
+        mode: "0600"
+
+    - name: Install scanner secret
+      ansible.builtin.copy:
+        content: "MQTT_SCANNER_PASSWORD={{ waterfront_mqtt_password }}\n"
+        dest: "{{ root }}/runtime.env"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      diff: false
+      register: waterfront_secret
+
+    - name: Render application settings
+      ansible.builtin.template:
+        src: waterfront.yaml.j2
+        dest: "{{ root }}/config/waterfront.yaml"
+        owner: root
+        group: "10001"
+        mode: "0640"
+      no_log: true
+      diff: false
+      register: waterfront_settings
+
+    - name: Check database before starting the writer
+      ansible.builtin.command:
+        cmd: docker compose run --rm -T --no-deps inventory --db-status
+        chdir: "{{ root }}"
+      changed_when: false
+
+    - name: Start approved inventory service and require health
+      community.docker.docker_compose_v2:
+        project_src: "{{ root }}"
+        pull: missing
+        recreate: "{{ 'always' if waterfront_settings.changed or waterfront_secret.changed else 'auto' }}"
+        wait: true
+        wait_timeout: 120

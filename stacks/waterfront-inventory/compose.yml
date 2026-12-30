@@ -1,0 +1,42 @@
+services:
+  inventory:
+    image: ghcr.io/me-json/waterfront-inventory@sha256:136ffc6bfba836ab2f47db27cd238731e9864f37bba55f709378328d26f558e4
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=128m,mode=1777
+    env_file:
+      - path: ./runtime.env
+        format: raw
+    environment:
+      WATERFRONT_CONFIG: /config/waterfront.yaml
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./config
+        target: /config
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:8099:8099"
+      - "${MQTT_ADDRESS:?Set MQTT_ADDRESS}:1883:1883"
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        test -s /data/inventory.db || { echo "Missing inventory database" >&2; exit 1; }
+        # Optional site-owned image. Keep the mounted YAML read-only.
+        if test -f /config/logo.jpg && test -r /config/logo.jpg && test -s /config/logo.jpg; then
+          awk '{print} /^dashboard:/ {print "  logo: /config/logo.jpg"}' /config/waterfront.yaml > /tmp/waterfront.yaml
+          export WATERFRONT_CONFIG=/tmp/waterfront.yaml
+        fi
+        exec java -jar /app/inventory.jar "$$@"
+      - inventory
