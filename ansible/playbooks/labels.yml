@@ -1,10 +1,23 @@
-- name: Configure label queues only
+- name: Configure print queues
   hosts: minipc
   become: true
   gather_facts: false
   vars:
     cups_labels_enabled: true
-    cups_laser_proxies_enabled: false
+    cups_laser_proxies_enabled: true
+    cups_clients: [10.182.200.0/24, 10.0.0.0/24]
     cups_ppd_dir: "{{ playbook_dir }}/../../../adguard-draft/private/ppd/cups/ppd"
   roles:
     - cups
+  post_tasks:
+    - name: Show actual queues
+      ansible.builtin.command: lpstat -v
+      register: queues
+      changed_when: false
+    - ansible.builtin.debug:
+        var: queues.stdout_lines
+    - name: Check Zebra IPPS from Mac
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: "ipptool -T 10 -t ipps://print.{{ cups_dns_zone }}:631/printers/Zebra-ZD621 /usr/share/cups/ipptool/get-printer-attributes.test"
+      changed_when: false

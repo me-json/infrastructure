@@ -1,19 +1,26 @@
-- name: Install CUPS + Avahi (printer discovery / AirPrint)
+- name: Install CUPS and raster printing tools
   ansible.builtin.apt:
-    name:
-      - cups
-      - avahi-daemon
+    name: [cups, cups-client, cups-filters, cups-ipp-utils, openssl]
     state: present
     update_cache: true
+    cache_valid_time: 3600
 
-- name: CUPS + Avahi enabled
+- name: Enable CUPS
   ansible.builtin.systemd:
-    name: "{{ item }}"
+    name: cups
     enabled: true
     state: started
-  loop:
-    - cups
-    - avahi-daemon
+
+- name: Configure explicit IPPS endpoints
+  ansible.builtin.import_tasks: network.yml
+  when: cups_labels_enabled | bool
+
+- name: Configure label queues independently
+  ansible.builtin.include_tasks: label.yml
+  loop: "{{ cups_label_queues }}"
+  loop_control:
+    loop_var: queue
+  when: cups_labels_enabled | bool
 
 - name: Provision laser proxies when explicitly enabled
   when: cups_laser_proxies_enabled | bool
@@ -22,14 +29,10 @@
       ansible.builtin.assert:
         that: cups_dns_zone | default('') | length > 0
 
-    - name: Read existing CUPS queues
-      ansible.builtin.command: lpstat -p
-      environment:
-        LC_ALL: C
+    - name: Read existing queues
+      ansible.builtin.command: lpstat -e
       register: cups_existing
       changed_when: false
-      failed_when: cups_existing.rc != 0 and 'No destinations added' not in cups_existing.stderr
-      check_mode: false
 
     - name: Create missing shared laser queues without replacing existing settings
       ansible.builtin.command:
@@ -47,11 +50,14 @@
           - printer-is-shared=true
           - -E
       loop: "{{ cups_laser_proxies }}"
-      when: "('printer ' ~ item.name ~ ' ') not in cups_existing.stdout"
+      when: "item.name not in cups_existing.stdout_lines"
+      register: laser_result
+      failed_when: false
 
-- name: Configure label queues independently
-  ansible.builtin.include_tasks: label.yml
-  loop: "{{ cups_label_queues }}"
-  loop_control:
-    loop_var: queue
-  when: cups_labels_enabled | bool
+    - name: Report unavailable laser endpoints
+      ansible.builtin.debug:
+        msg: "{{ item.item.name }} skipped or failed: {{ item.stderr }}"
+      loop: "{{ laser_result.results }}"
+      when: item.rc | default(0) != 0
+      loop_control:
+        label: "{{ item.item.name }}"

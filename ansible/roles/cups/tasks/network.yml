@@ -1,0 +1,61 @@
+- name: Check existing wildcard certificate
+  ansible.builtin.command: "openssl verify -verify_hostname print.{{ cups_dns_zone }} -untrusted /etc/letsencrypt/live/{{ cups_dns_zone }}/chain.pem /etc/letsencrypt/live/{{ cups_dns_zone }}/cert.pem"
+  changed_when: false
+
+- name: Ensure certificate directory
+  ansible.builtin.file:
+    path: /etc/cups/ssl
+    state: directory
+
+- name: Install existing certificate and protected key
+  ansible.builtin.copy:
+    remote_src: true
+    src: "/etc/letsencrypt/live/{{ cups_dns_zone }}/{{ item.src }}"
+    dest: "/etc/cups/ssl/print.{{ cups_dns_zone }}.{{ item.ext }}"
+    mode: '0600'
+    owner: root
+    group: root
+  loop:
+    - {src: fullchain.pem, ext: crt}
+    - {src: privkey.pem, ext: key}
+  no_log: true
+  diff: false
+  register: certs
+
+- name: Disable CUPS announcements
+  ansible.builtin.lineinfile:
+    path: /etc/cups/cupsd.conf
+    regexp: '^Browsing\s+'
+    line: Browsing Off
+    backup: true
+  register: browsing
+
+- name: Allow encrypted printing only from client networks and keep admin local
+  ansible.builtin.blockinfile:
+    path: /etc/cups/cupsd.conf
+    backup: true
+    validate: /usr/sbin/cupsd -t -c %s
+    block: |
+      ServerName print.{{ cups_dns_zone }}
+      Listen {{ ansible_host }}:631
+      <Location /printers>
+        Encryption Required
+        Order allow,deny
+        Allow localhost
+      {% for subnet in cups_clients %}
+        Allow from {{ subnet }}
+      {% endfor %}
+      </Location>
+  register: listener
+
+- name: Restart CUPS after configuration changes
+  ansible.builtin.systemd:
+    name: cups
+    state: restarted
+  when: certs.changed or listener.changed or browsing.changed
+
+- name: Verify the network listener
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: 631
+    timeout: 15
