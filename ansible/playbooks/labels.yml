@@ -1,0 +1,10 @@
+- name: Configure label queues only
+  hosts: minipc
+  become: true
+  gather_facts: false
+  vars:
+    cups_labels_enabled: true
+    cups_laser_proxies_enabled: false
+    cups_ppd_dir: "{{ playbook_dir }}/../../../adguard-draft/private/ppd/cups/ppd"
+  roles:
+    - cups

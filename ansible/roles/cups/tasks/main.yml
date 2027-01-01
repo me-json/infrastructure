@@ -14,3 +14,44 @@
   loop:
     - cups
     - avahi-daemon
+
+- name: Provision laser proxies when explicitly enabled
+  when: cups_laser_proxies_enabled | bool
+  block:
+    - name: Require the printer DNS zone
+      ansible.builtin.assert:
+        that: cups_dns_zone | default('') | length > 0
+
+    - name: Read existing CUPS queues
+      ansible.builtin.command: lpstat -p
+      environment:
+        LC_ALL: C
+      register: cups_existing
+      changed_when: false
+      failed_when: cups_existing.rc != 0 and 'No destinations added' not in cups_existing.stderr
+      check_mode: false
+
+    - name: Create missing shared laser queues without replacing existing settings
+      ansible.builtin.command:
+        argv:
+          - lpadmin
+          - -p
+          - "{{ item.name }}"
+          - -D
+          - "{{ item.description }}"
+          - -v
+          - "{{ item.uri }}"
+          - -m
+          - "{{ item.model }}"
+          - -o
+          - printer-is-shared=true
+          - -E
+      loop: "{{ cups_laser_proxies }}"
+      when: "('printer ' ~ item.name ~ ' ') not in cups_existing.stdout"
+
+- name: Configure label queues independently
+  ansible.builtin.include_tasks: label.yml
+  loop: "{{ cups_label_queues }}"
+  loop_control:
+    loop_var: queue
+  when: cups_labels_enabled | bool
