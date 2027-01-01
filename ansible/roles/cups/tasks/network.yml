@@ -22,37 +22,63 @@
   diff: false
   register: certs
 
-- name: Disable CUPS announcements
-  ansible.builtin.lineinfile:
-    path: /etc/cups/cupsd.conf
-    regexp: '^Browsing\s+'
-    line: Browsing Off
-    backup: true
-  register: browsing
+- name: Stage and validate the complete listener configuration in the CUPS directory
+  when: not ansible_check_mode
+  block:
+    - name: Stage current configuration beside cups-files.conf
+      ansible.builtin.copy:
+        remote_src: true
+        src: /etc/cups/cupsd.conf
+        dest: /etc/cups/cupsd-ansible.conf
+        mode: '0600'
 
-- name: Allow encrypted printing only from client networks and keep admin local
-  ansible.builtin.blockinfile:
-    path: /etc/cups/cupsd.conf
-    backup: true
-    validate: /usr/sbin/cupsd -t -c %s
-    block: |
-      ServerName print.{{ cups_dns_zone }}
-      Listen {{ ansible_host }}:631
-      <Location /printers>
-        Encryption Required
-        Order allow,deny
-        Allow localhost
-      {% for subnet in cups_clients %}
-        Allow from {{ subnet }}
-      {% endfor %}
-      </Location>
-  register: listener
+    - name: Disable announcements in candidate
+      ansible.builtin.lineinfile:
+        path: /etc/cups/cupsd-ansible.conf
+        regexp: '^Browsing\s+'
+        line: Browsing Off
+
+    - name: Configure IPPS in candidate
+      ansible.builtin.blockinfile:
+        path: /etc/cups/cupsd-ansible.conf
+        block: |
+          ServerName print.{{ cups_dns_zone }}
+          Listen {{ ansible_host }}:631
+          <Location /printers>
+            Encryption Required
+            Order allow,deny
+            Allow localhost
+          {% for subnet in cups_clients %}
+            Allow from {{ subnet }}
+          {% endfor %}
+          </Location>
+
+    - name: Validate with explicit CUPS files and report stdout and stderr
+      ansible.builtin.command:
+        argv: [/usr/sbin/cupsd, -t, -s, /etc/cups/cups-files.conf, -c, /etc/cups/cupsd-ansible.conf]
+      changed_when: false
+
+    - name: Install validated configuration
+      ansible.builtin.copy:
+        remote_src: true
+        src: /etc/cups/cupsd-ansible.conf
+        dest: /etc/cups/cupsd.conf
+        backup: true
+        owner: root
+        group: lp
+        mode: '0640'
+      register: listener
+  always:
+    - name: Remove staged configuration
+      ansible.builtin.file:
+        path: /etc/cups/cupsd-ansible.conf
+        state: absent
 
 - name: Restart CUPS after configuration changes
   ansible.builtin.systemd:
     name: cups
     state: restarted
-  when: certs.changed or listener.changed or browsing.changed
+  when: not ansible_check_mode and (certs.changed or listener.changed)
 
 - name: Verify the network listener
   ansible.builtin.wait_for:
