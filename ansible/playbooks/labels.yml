@@ -2,6 +2,7 @@
   hosts: minipc
   become: true
   gather_facts: false
+  vars_files: [../printer-sizes.yml]
   vars:
     cups_labels_enabled: true
     cups_laser_proxies_enabled: true

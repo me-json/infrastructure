@@ -8,16 +8,17 @@
     msg: "{{ queue.name }} skipped. Missing {{ queue.filter }}."
   when: not raster.stat.executable | default(false)
 
-- name: Apply one loaded label size
+- name: Apply supported label sizes
   when: raster.stat.executable | default(false)
   vars:
-    roll: "{{ zebra_roll if queue.name == 'Zebra-ZD621' else '4x6in' }}"
     ppd: "/etc/cups/{{ queue.name }}-managed.ppd"
   block:
-    - name: Require explicit Zebra stock
+    - name: Require a nonempty list of sizes
       ansible.builtin.assert:
-        that: zebra_roll | default('') in ['50x30mm','40x20mm','3x1in','2x1in']
-      when: queue.name == 'Zebra-ZD621'
+        that:
+          - printer_sizes[queue.name] is sequence
+          - printer_sizes[queue.name] is not string
+          - printer_sizes[queue.name] | length > 0
 
     - name: Render saved driver on controller
       delegate_to: localhost
@@ -27,7 +28,7 @@
           - python3
           - "{{ role_path }}/files/label.py"
           - "{{ cups_ppd_dir }}/{{ queue.name }}.ppd"
-          - "{{ roll }}"
+          - "{{ printer_sizes[queue.name] | join(',') }}"
       register: rendered
       changed_when: false
       check_mode: false
@@ -48,9 +49,10 @@
       changed_when: false
       failed_when: false
 
-    - name: Apply selected stock and share the queue
+    - name: Apply media list and share the queue
       vars:
+        default_size: "{{ (rendered.stdout_lines | select('match', '^\\*DefaultPageSize: ') | first).split()[1] }}"
         endpoint: "socket://{{ queue.host }}.{{ cups_dns_zone }}:9100"
       ansible.builtin.command:
-        argv: [lpadmin, -p, "{{ queue.name }}", -D, "{{ queue.description }}", -v, "{{ endpoint }}", -P, "{{ ppd }}", -o, printer-is-shared=true, -E]
+        argv: [lpadmin, -p, "{{ queue.name }}", -D, "{{ queue.description }}", -v, "{{ endpoint }}", -P, "{{ ppd }}", -o, "PageSize={{ default_size }}", -o, printer-is-shared=true, -E]
       when: driver.changed or existing.rc != 0 or endpoint not in existing.stdout

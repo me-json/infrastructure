@@ -6,7 +6,8 @@ The role only creates missing queues. It leaves existing settings and server acc
 
 ## Labels
 
-Run playbooks/labels.yml with -K and -e zebra_roll=50x30mm (or 40x20mm, 3x1in, 2x1in) matching loaded stock. Westinghouse stays 4x6in. Override cups_ppd_dir with the trusted local extracted cups/ppd directory when using another checkout. Keep the private originals outside Git. The controller needs Python 3. Missing filters skip individual queues. The saved Westinghouse package was printer-driver-westinghouse 3.13.13, absent from the configuration archive.
+Edit [printer-sizes.yml](../../printer-sizes.yml) and run `ansible-playbook playbooks/labels.yml -K` from ansible. Each queue offers every size listed. The first is the default. Match the print selection to the physical stock. Change the order to change the default.
 
-Five local PPD checks passed with metadata warnings. Verify actual loaded media, authorized client access and AirPrint discovery separately. The labels play enables IPPS for the listed client networks using the existing wildcard certificate. Rerun after certificate renewal. CUPS browsing is disabled. Restore the saved cupsd.conf and restart CUPS to revert the listener. Reapply the previous roll to undo a size change. Remove only newly created idle queues with lpadmin -x QUEUE.
-Listener changes are staged in /etc/cups and checked against the installed cups-files.conf before replacement. Review validator stdout and stderr if rejected.
+The controller uses Python 3 and trusted original PPDs from the local backup outside Git. Override cups_ppd_dir when using another checkout. Missing filters skip individual queues. Westinghouse requires printer-driver-westinghouse 3.13.13 from the old system. Rerun after wildcard certificate renewal. CUPS browsing stays off.
+
+Check media-supported and media-default via IPP and verify the device picker and a physical label. Restore the previous list and rerun to roll back sizes. Restore the saved cupsd.conf and restart CUPS to revert the listener.

@@ -1,0 +1,9 @@
+# Width x height, in mm or in. First entry is the default.
+printer_sizes:
+  Zebra-ZD621:
+    - 50x30mm
+    - 40x20mm
+    - 3x1in
+    - 2x1in
+  Thermal-Printer-1:
+    - 4x6in
