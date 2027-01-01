@@ -1,24 +1,69 @@
-- name: Configure print queues
+- name: Restore original CUPS configuration from the migration archive
   hosts: minipc
-  become: true
   gather_facts: false
-  vars_files: [../printer-sizes.yml]
+  become: true
   vars:
-    cups_labels_enabled: true
-    cups_laser_proxies_enabled: true
-    cups_clients: [10.182.0.0/16]
-    cups_ppd_dir: "{{ playbook_dir }}/../../../adguard-draft/private/ppd/cups/ppd"
-  roles:
-    - cups
-  post_tasks:
-    - name: Show actual queues
-      ansible.builtin.command: lpstat -v
-      register: queues
+    archive: /mnt/migration/printers/cups.tar.gz
+    old_ip: 10.182.100.33
+    listener: "{{ ansible_host if use_minipc_listener | default(false) | bool else old_ip }}"
+  tasks:
+    - name: Verify migration dataset
+      ansible.builtin.command: findmnt -rn -M /mnt/migration -S fast/migration -t zfs
       changed_when: false
-    - ansible.builtin.debug:
-        var: queues.stdout_lines
-    - name: Check Zebra IPPS from Mac
-      delegate_to: localhost
-      become: false
-      ansible.builtin.command: "ipptool -T 10 -t ipps://print.{{ cups_dns_zone }}:631/printers/Zebra-ZD621 /usr/share/cups/ipptool/get-printer-attributes.test"
+
+    - name: Verify listener is local before touching CUPS
+      ansible.builtin.command: ip -o -4 addr show
+      register: addresses
       changed_when: false
+      failed_when: addresses.rc != 0 or ('inet ' ~ listener ~ '/') not in addresses.stdout
+
+    - name: Check for unfinished print jobs
+      ansible.builtin.command: lpstat -W not-completed -o
+      register: jobs
+      changed_when: false
+      failed_when: jobs.rc != 0 or jobs.stdout | trim | length > 0
+      no_log: true
+
+    - name: Stage verified original files and retain the previous directory for rollback
+      ansible.builtin.shell: |
+        set -euo pipefail
+        umask 077
+        work=$(mktemp -d /etc/cups-restore.XXXXXXXX)
+        echo "Recovery directory $work"
+        cp -- "{{ archive }}" "$work/original.tar.gz"
+        cd "$work"
+        echo 'db0832646e90e87a7203063ab301e92e1228bfe44d45afc02acf067e08be8d64  original.tar.gz' | sha256sum -c -
+        tar -xzpf original.tar.gz
+        tar -dzf original.tar.gz
+        test -d /etc/cups
+        test ! -L /etc/cups
+        if [ -d /etc/cups/ssl ]; then cp -a /etc/cups/ssl cups/; fi
+        if [ "{{ listener }}" != "{{ old_ip }}" ]; then
+          grep -Fxq 'Listen {{ old_ip }}:631' cups/cupsd.conf
+          sed -i 's/^Listen {{ old_ip | regex_escape }}:631$/Listen {{ listener }}:631/' cups/cupsd.conf
+        fi
+        rollback() {
+          systemctl stop cups.path cups.socket cups.service || true
+          if [ -d "$work/previous" ]; then
+            if [ -d /etc/cups ]; then mv /etc/cups "$work/failed"; fi
+            mv "$work/previous" /etc/cups
+          fi
+          systemctl start cups.socket cups.path cups.service
+        }
+        trap rollback ERR
+        systemctl stop cups.path cups.socket cups.service
+        mv /etc/cups "$work/previous"
+        mv "$work/cups" /etc/cups
+        /usr/sbin/cupsd -t
+        systemctl start cups.socket cups.path cups.service
+        lpstat -v Zebra-ZD621
+        lpstat -v Thermal-Printer-1
+        trap - ERR
+      args:
+        executable: /bin/bash
+      register: restore
+
+    - name: Show recovery path and restored queues
+      ansible.builtin.debug:
+        var: restore.stdout_lines
+      when: not ansible_check_mode

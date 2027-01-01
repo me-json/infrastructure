@@ -1,15 +1,5 @@
-# Laser proxies
+# Original CUPS restore
 
-Before enabling cups_laser_proxies_enabled, set cups_dns_zone in site inventory, verify both records explicitly override any wildcard, and restrict CUPS sharing to authorized clients. Check lpinfo -m for the generic PostScript model. Bulk Laser uses socket printing with PostScript, independent of native AirPrint. Confirm port 9100 and KPDL mode after repair. MICR requires the Brother IPP endpoint online during driverless provisioning.
+From ansible run `ansible-playbook playbooks/labels.yml -K -e use_minipc_listener=true` for mini-c. Omit the override only on a host assigned the original address. This is a one-time restore. It replaces the active configuration and queues, including all archived alternate files, and restores the original access policies and DNS-SD. The override changes only the active Listen address.
 
-Existing laser drivers are preserved. The labels play reconciles queue descriptions. Verify IPP attributes, discovery and a test page on plain stock before client rollout. To roll back, disable the flag and remove only newly created queues with lpadmin -x QUEUE after checking pending jobs.
-
-## Labels
-
-Edit [printer-sizes.yml](../../printer-sizes.yml) and run `ansible-playbook playbooks/labels.yml -K` from ansible. Each queue offers every size listed. The first is the default. Match the print selection to the physical stock. Change the order to change the default.
-
-The controller uses Python 3 and trusted original PPDs from the local backup outside Git. Override cups_ppd_dir when using another checkout. Missing filters skip individual queues. Westinghouse requires printer-driver-westinghouse 3.13.13 from the old system. Rerun after wildcard certificate renewal. The original cupsd.conf template keeps DNS-SD and web access enabled, with LAN restrictions and local administration. Label locations remain Garage.
-
-Check media-supported and media-default via IPP and verify the device picker and a physical label. Restore the previous list and rerun to roll back sizes. Restore the saved cupsd.conf and restart CUPS to revert the listener.
-
-Remote IPPS access to /printers uses cups_clients in playbooks/labels.yml. Only the configured LAN range is included. VPN clients outside that range need a separate rule. Keep administration local.
+The verified migration archive stays private. SSL was excluded, so existing SSL files are retained. The archive does not supply the Westinghouse raster filter. Verify both physical printers separately. For rollback stop cups.path, cups.socket and cups.service, move /etc/cups aside, move the reported recovery directory's previous folder back to /etc/cups and start the units again.
