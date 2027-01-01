@@ -1,6 +1,6 @@
 - name: Install CUPS and raster printing tools
   ansible.builtin.apt:
-    name: [cups, cups-client, cups-filters, cups-ipp-utils, openssl]
+    name: [avahi-daemon, cups, cups-client, cups-filters, cups-ipp-utils, openssl]
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -10,6 +10,13 @@
     name: cups
     enabled: true
     state: started
+
+- name: Enable original DNS-SD publishing service
+  ansible.builtin.systemd:
+    name: avahi-daemon
+    enabled: true
+    state: started
+  when: cups_labels_enabled | bool
 
 - name: Configure explicit IPPS endpoints
   ansible.builtin.import_tasks: network.yml
@@ -61,3 +68,24 @@
       when: item.rc | default(0) != 0
       loop_control:
         label: "{{ item.item.name }}"
+
+- name: Read installed printer descriptions and locations
+  ansible.builtin.command: "lpstat -l -p {{ item.name }}"
+  environment:
+    LC_ALL: C
+  loop: "{{ cups_label_queues + (cups_laser_proxies if cups_laser_proxies_enabled else []) }}"
+  register: printer_details
+  changed_when: false
+  failed_when: false
+  when: cups_labels_enabled | bool
+
+- name: Reconcile existing printer names and restore label location
+  ansible.builtin.command:
+    argv: "{{ ['lpadmin', '-p', item.item.name, '-D', item.item.description] + (['-L', 'Garage'] if item.item.filter is defined else []) }}"
+  loop: "{{ printer_details.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when:
+    - cups_labels_enabled | bool
+    - item.rc | default(1) == 0
+    - "('Description: ' ~ item.item.description) not in item.stdout or (item.item.filter is defined and 'Location: Garage' not in item.stdout)"

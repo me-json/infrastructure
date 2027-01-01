@@ -25,33 +25,11 @@
 - name: Stage and validate the complete listener configuration in the CUPS directory
   when: not ansible_check_mode
   block:
-    - name: Stage current configuration beside cups-files.conf
-      ansible.builtin.copy:
-        remote_src: true
-        src: /etc/cups/cupsd.conf
+    - name: Render original print server configuration for this host
+      ansible.builtin.template:
+        src: cupsd.conf.j2
         dest: /etc/cups/cupsd-ansible.conf
         mode: '0600'
-
-    - name: Disable announcements in candidate
-      ansible.builtin.lineinfile:
-        path: /etc/cups/cupsd-ansible.conf
-        regexp: '^Browsing\s+'
-        line: Browsing Off
-
-    - name: Configure IPPS in candidate
-      ansible.builtin.blockinfile:
-        path: /etc/cups/cupsd-ansible.conf
-        block: |
-          ServerName print.{{ cups_dns_zone }}
-          Listen {{ ansible_host }}:631
-          <Location /printers>
-            Encryption Required
-            Order allow,deny
-            Allow localhost
-          {% for subnet in cups_clients %}
-            Allow from {{ subnet }}
-          {% endfor %}
-          </Location>
 
     - name: Validate with explicit CUPS files and report stdout and stderr
       ansible.builtin.command:
