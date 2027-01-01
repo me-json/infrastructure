@@ -1,0 +1,95 @@
+- name: Bootstrap the existing AdGuard container
+  hosts: minipc
+  become: true
+  gather_facts: false
+  vars:
+    root: "{{ stacks_root }}/adguard"
+    config: "{{ root }}/conf/AdGuardHome.yaml"
+    settings: "{{ adguard_shared | combine({'http': {'address': ansible_host ~ ':8080'}, 'dns': {'bind_hosts': ['127.0.0.1', ansible_host]}}, recursive=true) }}"
+  tasks:
+    - name: Require mounted AdGuard dataset
+      ansible.builtin.command: "findmnt -rn -M {{ root }} -S fast/stacks/adguard -t zfs"
+      changed_when: false
+      check_mode: false
+    - name: Inspect installed container
+      community.docker.docker_container_info:
+        name: adguard
+      register: installed
+      no_log: true
+    - name: Check target file
+      ansible.builtin.stat:
+        path: "{{ config }}"
+      register: live
+    - name: Confirm mount and DNS settings
+      ansible.builtin.assert:
+        that:
+          - installed.exists
+          - installed.container.HostConfig.NetworkMode == 'host'
+          - (installed.container.Mounts | selectattr('Destination','equalto','/opt/adguardhome/conf') | map(attribute='Source') | list) == [root ~ '/conf']
+          - settings.dns.port == 53
+          - settings.filtering.rewrites_enabled
+          - not settings.dhcp.enabled
+          - settings.users | length > 0
+      no_log: true
+    - name: Initialize only an unconfigured instance
+      when: not live.stat.exists and not ansible_check_mode
+      block:
+        - name: Stage private candidate
+          ansible.builtin.copy:
+            content: "{{ settings | to_nice_yaml(indent=2, width=4096) }}"
+            dest: "{{ root }}/.candidate.yaml"
+            mode: '0600'
+          no_log: true
+          diff: false
+        - name: Validate with installed image in isolation
+          ansible.builtin.command:
+            argv:
+              - docker
+              - run
+              - --rm
+              - --network=none
+              - --entrypoint=/opt/adguardhome/AdGuardHome
+              - -v
+              - "{{ root }}/.candidate.yaml:/tmp/check.yaml:ro"
+              - "{{ installed.container.Image }}"
+              - --check-config
+              - -c
+              - /tmp/check.yaml
+          changed_when: false
+          no_log: true
+        - name: Stop only AdGuard
+          ansible.builtin.command: docker stop adguard
+        - name: Install without overwriting an existing configuration
+          ansible.builtin.copy:
+            remote_src: true
+            src: "{{ root }}/.candidate.yaml"
+            dest: "{{ config }}"
+            mode: '0600'
+            force: false
+      always:
+        - name: Clear temporary candidate
+          ansible.builtin.file:
+            path: "{{ root }}/.candidate.yaml"
+            state: absent
+    - name: Ensure AdGuard is running
+      ansible.builtin.command: docker start adguard
+      when: not live.stat.exists or not installed.container.State.Running
+    - name: Wait for DNS
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 53
+        timeout: 30
+      when: not ansible_check_mode
+    - name: Test public and private DNS from the control machine
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command:
+        argv: [dig, "@{{ hostvars[inventory_hostname].ansible_host }}", "{{ item.domain }}", A, +short, +time=3, +tries=1]
+      loop: "{{ (settings.filtering.rewrites | selectattr('domain', 'match', '^(inkjet|micr|bulk-laser|waterfront-thermal|thermal-transfer)[.]') | list) + [{'domain':'print.' ~ cups_dns_zone,'answer':ansible_host}, {'domain':'example.org','answer':''}] }}"
+      register: lookup_result
+      until: lookup_result.rc == 0 and lookup_result.stdout | length > 0 and (item.answer == '' or item.answer in lookup_result.stdout_lines)
+      retries: 3
+      delay: 2
+      changed_when: false
+      when: not ansible_check_mode
+      no_log: true
