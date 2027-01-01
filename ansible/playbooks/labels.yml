@@ -6,7 +6,7 @@
   vars:
     cups_labels_enabled: true
     cups_laser_proxies_enabled: true
-    cups_clients: [10.182.200.0/24, 10.0.0.0/24]
+    cups_clients: [10.182.0.0/16]
     cups_ppd_dir: "{{ playbook_dir }}/../../../adguard-draft/private/ppd/cups/ppd"
   roles:
     - cups

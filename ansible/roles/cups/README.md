@@ -11,3 +11,5 @@ Edit [printer-sizes.yml](../../printer-sizes.yml) and run `ansible-playbook play
 The controller uses Python 3 and trusted original PPDs from the local backup outside Git. Override cups_ppd_dir when using another checkout. Missing filters skip individual queues. Westinghouse requires printer-driver-westinghouse 3.13.13 from the old system. Rerun after wildcard certificate renewal. CUPS browsing stays off.
 
 Check media-supported and media-default via IPP and verify the device picker and a physical label. Restore the previous list and rerun to roll back sizes. Restore the saved cupsd.conf and restart CUPS to revert the listener.
+
+Remote IPPS access to /printers uses cups_clients in playbooks/labels.yml. Only the configured LAN range is included. VPN clients outside that range need a separate rule. Keep administration local.
